@@ -35,6 +35,11 @@ describe("extractionCacheKey", () => {
   it("namespaces by sha256, provider, and page range", () => {
     expect(extractionCacheKey("abc123", "glm-ocr")).toBe("ocr:extract:abc123:glm-ocr:all");
     expect(extractionCacheKey("abc123", "glm-ocr", [1, 3])).toBe("ocr:extract:abc123:glm-ocr:1-3");
+    // Scoped per tenant so one tenant's upload never reads another's extraction.
+    expect(extractionCacheKey("abc123", "glm-ocr", undefined, "acme")).toBe("ocr:extract:acme:abc123:glm-ocr:all");
+    expect(extractionCacheKey("abc123", "glm-ocr", undefined, "acme")).not.toBe(
+      extractionCacheKey("abc123", "glm-ocr", undefined, "globex"),
+    );
   });
 });
 

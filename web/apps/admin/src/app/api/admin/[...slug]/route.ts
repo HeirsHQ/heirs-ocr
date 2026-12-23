@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 
-import { ocrApiUrl } from "@/lib/ocr";
+import { forwardedHeaders, ocrApiUrl } from "@/lib/ocr";
 
 /**
  * BFF proxy for the backend admin API. Forwards `/api/admin/<slug>` to
@@ -19,7 +19,7 @@ async function proxy(req: NextRequest, slug: string[]): Promise<Response> {
   const path = slug.map(encodeURIComponent).join("/");
   const target = `${ocrApiUrl()}/admin/api/${path}${req.nextUrl.search}`;
 
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = forwardedHeaders(req);
   const contentType = req.headers.get("content-type");
   if (contentType) headers["content-type"] = contentType;
   const token = req.cookies.get(SESSION_COOKIE)?.value;

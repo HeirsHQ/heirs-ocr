@@ -5,6 +5,7 @@ import { effectiveStatus, quoteDocument, resolveTrialWindow } from "./entitlemen
 import { logger } from "../observability/logger";
 import { env } from "../config/env";
 import { query } from "../db";
+import { boundedSet } from "../ttl-cache";
 
 /**
  * Per-tenant subscription store, backed by the `subscriptions` table (src/db.ts).
@@ -145,11 +146,11 @@ export const resolveSubscription = async (tenantId: string): Promise<Subscriptio
 
   const row = rows[0];
   if (!row) {
-    cache.set(tenantId, { subscription: null, expiresAt: Date.now() + negativeTtlMs() });
+    boundedSet(cache, tenantId, { subscription: null, expiresAt: Date.now() + negativeTtlMs() });
     return undefined;
   }
   const subscription = reviveSubscription(row.data as Record<string, unknown>);
-  cache.set(tenantId, { subscription, expiresAt: Date.now() + cacheTtlMs() });
+  boundedSet(cache, tenantId, { subscription, expiresAt: Date.now() + cacheTtlMs() });
   return subscription;
 };
 
@@ -278,24 +279,33 @@ export const putSubscription = async (sub: Subscription): Promise<void> => {
   logger.info("subscription.upserted", { tenantId: sub.tenantId, planId: sub.plan.id, status: sub.status });
 };
 
+/** How many times a metering write is retried after losing a race before giving up. */
+const METER_ATTEMPTS = 5;
+
 /**
- * Records one processed document against a tenant's subscription: increments period
- * usage, accrues the metered charge ({@link quoteDocument}), and burns down a trial
- * document allowance. **Fire-and-forget** — like `recordTenantUsage`, billing
- * accounting must never fail or slow a request, so errors are swallowed.
+ * Applies one document to a subscription row with optimistic concurrency.
  *
- * Read-modify-write, so concurrent documents for one tenant can race and undercount
- * by a few; acceptable for usage metering (exact billing reconciles from the
- * append-only request log, not this counter).
+ * Reads the row **from Postgres, not the cache**, and writes it back only if nobody
+ * else has written in between (the subscription id and the document counter it read
+ * are still current); otherwise it re-reads and tries again.
+ *
+ * The earlier version read the process-local cache and blindly upserted the whole
+ * JSON blob. Two documents finishing together each wrote "previous + 1" and one was
+ * lost — and worse, a process holding a stale cached copy (the worker, when the plan
+ * was reassigned through the web process) wrote the *old* subscription back,
+ * silently undoing the plan change.
  */
-export const recordDocumentUsage = (
+const meterDocument = async (
   tenantId: string,
-  data: { pages: number; tokensUsed?: number; now?: Date },
-): void => {
-  const now = data.now ?? new Date();
-  void (async () => {
-    const sub = await resolveSubscription(tenantId);
-    if (!sub) return; // no subscription = nothing to meter
+  data: { pages: number; tokensUsed?: number },
+  now: Date,
+): Promise<void> => {
+  for (let attempt = 1; attempt <= METER_ATTEMPTS; attempt++) {
+    const { rows } = await query<SubscriptionRow>(`SELECT * FROM subscriptions WHERE tenant_id = $1`, [tenantId]);
+    const row = rows[0];
+    if (!row) return; // no subscription = nothing to meter
+
+    const sub = reviveSubscription(row.data as Record<string, unknown>);
     const quote = quoteDocument(sub, data.pages, now);
     const trialing = effectiveStatus(sub, now) === "trialing";
 
@@ -313,8 +323,42 @@ export const recordDocumentUsage = (
           : sub.trial,
       updatedAt: now,
     };
-    await putSubscription(next);
-  })().catch((err) => {
+
+    // Compare-and-swap: the document counter only ever grows, so "still the value I
+    // read" means no other metering write landed; the id guards against the
+    // subscription having been replaced (a plan reassignment mints a new one).
+    const { rowCount } = await query(
+      `UPDATE subscriptions SET data = $2::jsonb, updated_at = now()
+        WHERE tenant_id = $1
+          AND data->>'id' = $3
+          AND (data->'usage'->>'documentsProcessed')::bigint = $4`,
+      [tenantId, JSON.stringify(next), sub.id, sub.usage.documentsProcessed],
+    );
+    if ((rowCount ?? 0) > 0) {
+      cache.delete(tenantId);
+      return;
+    }
+  }
+  logger.warn("subscription usage record gave up after repeated write conflicts", {
+    tenantId,
+    attempts: METER_ATTEMPTS,
+  });
+};
+
+/**
+ * Records one processed document against a tenant's subscription: increments period
+ * usage, accrues the metered charge ({@link quoteDocument}), and burns down a trial
+ * document allowance. **Fire-and-forget** — like `recordTenantUsage`, billing
+ * accounting must never fail or slow a request, so errors are swallowed.
+ *
+ * Concurrency-safe: see {@link meterDocument}.
+ */
+export const recordDocumentUsage = (
+  tenantId: string,
+  data: { pages: number; tokensUsed?: number; now?: Date },
+): void => {
+  const now = data.now ?? new Date();
+  void meterDocument(tenantId, data, now).catch((err) => {
     logger.warn("subscription usage record failed", {
       tenantId,
       err: err instanceof Error ? err.message : String(err),

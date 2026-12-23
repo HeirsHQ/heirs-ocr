@@ -136,6 +136,23 @@ const schema = z
     REDIS_URL: z.string().min(1, "REDIS_URL is required"),
     VERSION: z.string().default("1.0.0"),
     /**
+     * Express `trust proxy` setting — which upstream hops may set `X-Forwarded-For` /
+     * `X-Forwarded-Proto`.
+     *
+     * Unset (the default) trusts nothing, so `req.ip` is the socket peer. That is only
+     * right when clients connect to this process directly. Behind the Next apps or a
+     * load balancer every request then appears to come from the proxy's address,
+     * which makes the per-IP login throttle one counter shared by all users, makes
+     * the IP allowlists evaluate the proxy instead of the caller, and leaves session
+     * cookies without `Secure`.
+     *
+     * Accepts what Express accepts: a hop count (`1`), `true`, or a comma-separated
+     * list of addresses/CIDRs/names (`loopback, uniquelocal`, `10.0.0.0/8`). Prefer an
+     * explicit list of your proxies: a hop count or `true` lets anyone who can reach
+     * this port directly forge their address.
+     */
+    TRUST_PROXY: z.string().default(""),
+    /**
      * Transactional email (src/notification/mail).
      *
      * Off by default, and deliberately so: a half-configured mailer that throws on
