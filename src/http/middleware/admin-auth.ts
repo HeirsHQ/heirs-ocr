@@ -33,7 +33,16 @@ export const parseCookies = (header: string | undefined): Record<string, string>
     const eq = part.indexOf("=");
     if (eq < 0) continue;
     const name = part.slice(0, eq).trim();
-    if (name) out[name] = decodeURIComponent(part.slice(eq + 1).trim());
+    if (!name) continue;
+    const raw = part.slice(eq + 1).trim();
+    try {
+      out[name] = decodeURIComponent(raw);
+    } catch {
+      // A stray `%` is not valid percent-encoding and makes decodeURIComponent throw.
+      // Cookies are attacker-controlled input: keep the raw value (it will simply
+      // fail to match a session) instead of turning the request into a 500.
+      out[name] = raw;
+    }
   }
   return out;
 };

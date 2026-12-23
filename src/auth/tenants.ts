@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "crypto";
 import { logger } from "../observability/logger";
 import { env } from "../config/env";
 import { query } from "../db";
+import { boundedSet } from "../ttl-cache";
 
 /**
  * Multi-tenant registry, backed by the `tenants` table (src/db.ts).
@@ -110,11 +111,11 @@ export const resolveTenant = async (apiKey: string): Promise<Tenant | undefined>
   const tenant = await getTenantByHash(keyHash);
   if (!tenant) {
     // Cache the miss (short TTL) so a spray of unknown keys can't hammer Postgres.
-    cache.set(keyHash, { tenant: null, expiresAt: Date.now() + negativeTtlMs() });
+    boundedSet(cache, keyHash, { tenant: null, expiresAt: Date.now() + negativeTtlMs() });
     return undefined;
   }
 
-  cache.set(keyHash, { tenant, expiresAt: Date.now() + cacheTtlMs() });
+  boundedSet(cache, keyHash, { tenant, expiresAt: Date.now() + cacheTtlMs() });
   return tenant.disabled || isTenantKeyExpired(tenant) ? undefined : tenant;
 };
 
@@ -150,7 +151,7 @@ export const isTenantOrgDisabled = async (tenantId: string): Promise<boolean> =>
   const enabled = Number(rows[0]?.enabled ?? 0);
   const disabled = total > 0 && enabled === 0;
 
-  orgCache.set(tenantId, { disabled, expiresAt: Date.now() + cacheTtlMs() });
+  boundedSet(orgCache, tenantId, { disabled, expiresAt: Date.now() + cacheTtlMs() });
   return disabled;
 };
 

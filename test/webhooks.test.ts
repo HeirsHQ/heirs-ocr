@@ -441,6 +441,13 @@ describe("webhook destination guard", () => {
     expect(isBlockedAddress("::ffff:127.0.0.1")).toBe(true);
     expect(isBlockedAddress("::ffff:169.254.169.254")).toBe(true);
     expect(isBlockedAddress("::ffff:8.8.8.8")).toBe(false);
+    // `new URL()` rewrites the dotted form into this hex one before the guard sees it.
+    expect(isBlockedAddress("::ffff:7f00:1")).toBe(true);
+    expect(isBlockedAddress("::ffff:a9fe:a9fe")).toBe(true);
+    expect(isBlockedAddress("::ffff:808:808")).toBe(false);
+    // NAT64 and 6to4 also carry an IPv4 destination inside a v6 address.
+    expect(isBlockedAddress("64:ff9b::7f00:1")).toBe(true);
+    expect(isBlockedAddress("2002:a00:1::1")).toBe(true);
   });
 
   it("blocks IPv6 loopback, unique-local and link-local", () => {
