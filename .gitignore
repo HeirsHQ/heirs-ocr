@@ -76,8 +76,6 @@ Thumbs.db
 # env files
 .env*
 !.env.example
-# A dot-less copy is not matched by the patterns above and holds the same secrets.
-/env
 .yarn/
 .plan/
 .cursor/

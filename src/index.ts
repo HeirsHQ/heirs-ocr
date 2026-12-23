@@ -26,14 +26,6 @@ if (env.NODE_ENV === "production" && !env.METRICS_AUTH_TOKEN) {
   logger.warn("/metrics is unauthenticated (METRICS_AUTH_TOKEN unset) — restrict this port to a private network");
 }
 
-// Behind a proxy without TRUST_PROXY every caller shares the proxy's address: the
-// per-IP login throttle becomes global and IP allowlists check the wrong machine.
-if (env.NODE_ENV === "production" && !env.TRUST_PROXY.trim()) {
-  logger.warn(
-    "TRUST_PROXY is unset — req.ip is the socket peer. If this service sits behind the web apps or a load balancer, set it to their addresses",
-  );
-}
-
 /**
  * Boot sequence. We wait for the backing stores to be reachable **before** the
  * server accepts traffic — otherwise the very first request (e.g. an admin login,

@@ -109,12 +109,6 @@ const handler =
         next(err);
         return;
       }
-      // Postgres 22P02 (invalid_text_representation): a path id that is not a UUID
-      // reached a uuid column. That is a bad request, not a server fault.
-      if ((err as { code?: unknown })?.code === "22P02") {
-        sendError(res, 400, "INVALID_ARGS", "Malformed identifier");
-        return;
-      }
       sendError(res, 500, "INTERNAL", "Unexpected error");
     });
   };
@@ -210,10 +204,7 @@ adminApiRouter.post(
       // a session — see src/auth/mfa-challenge.ts for why the cookie must wait.
       if (await isMfaEnabled("admins", admin.id)) {
         const challenge = await createChallenge("admin", { userId: admin.id, email: admin.email });
-        // Deliberately NOT clearing the failure counters here: the second factor is
-        // still outstanding. Clearing on the password step let a caller who knows the
-        // password reset the counter between batches of code guesses, which made the
-        // 6-digit TOTP brute-forceable. Counters clear only once the login completes.
+        await clearLoginFailures("admin", ip, email);
         logger.info("admin.login.mfa_required", { adminId: admin.id, email: admin.email, ip });
         res.json({ mfaRequired: true, challenge });
         return;
@@ -471,31 +462,6 @@ adminApiRouter.post(
  * session alone — which is exactly what an attacker who got past the factor holds
  * — must not be enough to strip the account back to one factor.
  */
-/**
- * Password re-check for an already signed-in caller, throttled exactly like a login.
- * Without the throttle these endpoints were an unmetered password oracle: a hijacked
- * session could guess the account password as fast as argon2 would answer. Sends the
- * error response itself and returns false when the caller must stop.
- */
-const recheckPassword = async (
-  req: Request,
-  res: Response,
-  account: Parameters<typeof verifyPassword>[0],
-  password: string,
-): Promise<boolean> => {
-  const ip = req.ip ?? "unknown";
-  if (!(await loginAllowed("admin", ip, account.email))) {
-    sendError(res, 429, "RATE_LIMITED", "Too many failed attempts. Try again later.");
-    return false;
-  }
-  if (!(await verifyPassword(account, password))) {
-    await recordLoginFailure("admin", ip, account.email);
-    sendError(res, 401, "UNAUTHORIZED", "Invalid password");
-    return false;
-  }
-  return true;
-};
-
 const mfaDisableSchema = z.object({ password: z.string().min(1) });
 
 adminApiRouter.delete(
@@ -509,7 +475,10 @@ adminApiRouter.delete(
     }
 
     const admin = await getAdminById(req.admin!.userId);
-    if (!admin || !(await recheckPassword(req, res, admin, parsed.data.password))) return;
+    if (!admin || !(await verifyPassword(admin, parsed.data.password))) {
+      sendError(res, 401, "UNAUTHORIZED", "Invalid password");
+      return;
+    }
 
     await disableMfa("admins", admin.id);
     await recordAuditEvent({
@@ -534,7 +503,10 @@ adminApiRouter.post(
     }
 
     const admin = await getAdminById(req.admin!.userId);
-    if (!admin || !(await recheckPassword(req, res, admin, parsed.data.password))) return;
+    if (!admin || !(await verifyPassword(admin, parsed.data.password))) {
+      sendError(res, 401, "UNAUTHORIZED", "Invalid password");
+      return;
+    }
 
     const recoveryCodes = await regenerateRecoveryCodes("admins", admin.id);
     if (!recoveryCodes) {

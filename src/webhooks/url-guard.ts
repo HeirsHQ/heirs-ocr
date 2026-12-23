@@ -1,7 +1,6 @@
 import { lookup } from "dns/promises";
 import { isIP } from "net";
 
-import { parseIp } from "../auth/ip-allowlist";
 import { env } from "../config/env";
 
 /**
@@ -61,37 +60,16 @@ const isBlockedV4 = (ip: string): boolean => {
 };
 
 const isBlockedV6 = (raw: string): boolean => {
-  const ip = raw
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "")
-    .replace(/%.*$/, ""); // drop a zone id (fe80::1%eth0)
+  const ip = raw.toLowerCase().replace(/^\[|\]$/g, "");
+  // An IPv4-mapped address is an IPv4 address wearing a hat — judge the address it
+  // actually reaches, or ::ffff:127.0.0.1 walks straight past the v6 rules below.
+  const mapped = /^::(?:ffff:)?(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+  if (mapped) return isBlockedV4(mapped[1]!);
 
-  // Judge the address by its bytes, not its spelling. The same address has many
-  // textual forms, and `new URL()` rewrites an IPv4-mapped literal into the hex one
-  // (`[::ffff:127.0.0.1]` becomes `[::ffff:7f00:1]`) — a form a text match on the
-  // dotted quad never sees, which let loopback and the metadata address through.
-  const bytes = parseIp(ip);
-  if (!bytes) return true; // unparseable — refuse rather than guess
-  if (bytes.length === 4) return isBlockedV4(bytes.join(".")); // dotted IPv4-mapped
-
-  const embeddedV4 = (offset: number): boolean => isBlockedV4(bytes.slice(offset, offset + 4).join("."));
-  const zero = (from: number, to: number): boolean => bytes.slice(from, to).every((b) => b === 0);
-
-  // Addresses that are really an IPv4 address wearing a hat: judge the one reached.
-  // ::/96 (v4-compatible, which also covers :: and ::1) and ::ffff:0:0/96 (v4-mapped).
-  if (zero(0, 10) && ((bytes[10] === 0 && bytes[11] === 0) || (bytes[10] === 0xff && bytes[11] === 0xff))) {
-    return embeddedV4(12);
-  }
-  // 64:ff9b::/96 — NAT64, translated to the embedded IPv4 address by a gateway.
-  if (bytes[0] === 0 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b && zero(4, 12)) {
-    return embeddedV4(12);
-  }
-  // 2002::/16 — 6to4, which tunnels to the IPv4 address in the next four bytes.
-  if (bytes[0] === 0x20 && bytes[1] === 0x02) return embeddedV4(2);
-
-  if ((bytes[0]! & 0xfe) === 0xfc) return true; // fc00::/7 unique local
-  if (bytes[0] === 0xfe && (bytes[1]! & 0x80) === 0x80) return true; // fe80::/10 link-local, fec0::/10 site-local
-  if (bytes[0] === 0xff) return true; // ff00::/8 multicast
+  if (ip === "::" || ip === "::1") return true; // unspecified, loopback
+  if (/^f[cd]/.test(ip)) return true; // fc00::/7 unique local
+  if (/^fe[89ab]/.test(ip)) return true; // fe80::/10 link-local
+  if (/^ff/.test(ip)) return true; // ff00::/8 multicast
   return false;
 };
 

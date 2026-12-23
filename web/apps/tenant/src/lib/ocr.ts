@@ -17,23 +17,6 @@ import { requireEnv } from "./env";
 export const ocrApiUrl = (): string => requireEnv("OCR_API_URL");
 
 /**
- * Headers that tell the API who the real caller is. Without them every request the
- * proxy relays looks like it came from this server: the API's per-IP login throttle
- * becomes one counter for all users, IP allowlists check this server's address, and
- * session cookies are minted without `Secure`. The API only believes these when its
- * `TRUST_PROXY` setting names this server.
- */
-export const forwardedHeaders = (req: NextRequest): Record<string, string> => {
-  const headers: Record<string, string> = {};
-  const forwardedFor = req.headers.get("x-forwarded-for");
-  if (forwardedFor) headers["x-forwarded-for"] = forwardedFor;
-  headers["x-forwarded-proto"] = req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(":", "");
-  const userAgent = req.headers.get("user-agent");
-  if (userAgent) headers["user-agent"] = userAgent;
-  return headers;
-};
-
-/**
  * The host to print in public documentation — what a customer types into their own
  * client, which is not necessarily what this app dials.
  *

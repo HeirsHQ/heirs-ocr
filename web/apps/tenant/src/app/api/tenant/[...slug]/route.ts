@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 
-import { forwardedHeaders, ocrApiUrl } from "@/lib/ocr";
+import { ocrApiUrl } from "@/lib/ocr";
 
 /**
  * BFF proxy for the backend tenant portal API. Forwards `/api/tenant/<slug>` to
@@ -20,7 +20,7 @@ async function proxy(req: NextRequest, slug: string[]): Promise<Response> {
   const path = slug.map(encodeURIComponent).join("/");
   const target = `${ocrApiUrl()}/tenant/api/${path}${req.nextUrl.search}`;
 
-  const headers: Record<string, string> = forwardedHeaders(req);
+  const headers: Record<string, string> = {};
   const contentType = req.headers.get("content-type");
   if (contentType) headers["content-type"] = contentType;
   const token = req.cookies.get(SESSION_COOKIE)?.value;

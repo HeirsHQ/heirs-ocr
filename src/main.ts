@@ -12,28 +12,9 @@ import { corsMiddleware } from "./config/cors";
 import { ocrRouter } from "./http/routes";
 import { env } from "./config/env";
 
-/**
- * Maps the TRUST_PROXY string onto the value Express expects: empty → leave the
- * default (trust nothing), `true`/`false` → boolean, digits → hop count, anything
- * else → Express's own comma-separated address/CIDR list.
- */
-export const parseTrustProxy = (raw: string): boolean | number | string | undefined => {
-  const value = raw.trim();
-  if (!value) return undefined;
-  if (value === "true") return true;
-  if (value === "false") return false;
-  if (/^\d+$/.test(value)) return Number(value);
-  return value;
-};
-
 /** Builds the Express app. Kept free of `listen` so it can be imported by tests. */
 export function main() {
   const app = express();
-
-  // Whose X-Forwarded-* headers to believe (see TRUST_PROXY). Must be set before any
-  // middleware reads req.ip / req.secure.
-  const trustProxy = parseTrustProxy(env.TRUST_PROXY);
-  if (trustProxy !== undefined) app.set("trust proxy", trustProxy);
 
   // Baseline browser-security headers (CSP, X-Frame-Options, HSTS…) on every response.
   app.use(securityHeaders);

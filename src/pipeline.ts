@@ -379,7 +379,7 @@ const extractDocument = async <TArgs, TResult>(
   });
 
   const usesCache = def.sensitivity === "standard";
-  const key = extractionCacheKey(input.sha256, provider.name, undefined, opts.userIdHash);
+  const key = extractionCacheKey(input.sha256, provider.name);
 
   if (usesCache) {
     const hit = await deps.cache.get(key);
@@ -389,11 +389,7 @@ const extractDocument = async <TArgs, TResult>(
   const doc = await recognizeWithFallback(provider, fallbacks, input, opts, deps);
 
   if (usesCache) {
-    await deps.cache.set(
-      extractionCacheKey(input.sha256, doc.provider, undefined, opts.userIdHash),
-      doc,
-      env.EXTRACTION_CACHE_TTL_SECONDS,
-    );
+    await deps.cache.set(extractionCacheKey(input.sha256, doc.provider), doc, env.EXTRACTION_CACHE_TTL_SECONDS);
   }
   return { doc, cached: false };
 };

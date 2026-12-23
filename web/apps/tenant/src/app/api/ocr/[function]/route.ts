@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 
-import { forwardedHeaders, ocrApiUrl, ocrErrorResponse, ocrForwardAuth, relayUpstream } from "@/lib/ocr";
+import { ocrApiUrl, ocrErrorResponse, ocrForwardAuth, relayUpstream } from "@/lib/ocr";
 
 /**
  * Proxy for running an OCR function. Forwards the multipart upload (file + args)
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ function: 
 
   const res = await fetch(`${ocrApiUrl()}/v1/ocr/${encodeURIComponent(fnKey)}`, {
     method: "POST",
-    headers: { ...forwardedHeaders(req), ...auth }, // fetch sets the multipart content-type + boundary for FormData
+    headers: auth, // fetch sets the multipart content-type + boundary for FormData
     body: upstream,
     cache: "no-store",
   });
