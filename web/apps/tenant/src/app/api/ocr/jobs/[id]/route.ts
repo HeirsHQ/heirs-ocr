@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 
-import { ocrApiUrl, ocrErrorResponse, ocrForwardAuth, relayUpstream } from "@/lib/ocr";
+import { forwardedHeaders, ocrApiUrl, ocrErrorResponse, ocrForwardAuth, relayUpstream } from "@/lib/ocr";
 
 /**
  * Proxy for async job status. Anything the backend routes to the queue (a document
@@ -16,7 +16,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (!auth) return ocrErrorResponse(401, "UNAUTHORIZED", "Sign in to use the OCR API.");
 
   const res = await fetch(`${ocrApiUrl()}/v1/ocr/jobs/${encodeURIComponent(id)}`, {
-    headers: auth,
+    headers: { ...forwardedHeaders(req), ...auth },
     cache: "no-store",
   });
   return relayUpstream(res);

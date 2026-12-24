@@ -7,10 +7,20 @@ import { getRedis } from "./redis";
  * the same PDF hitting DOCUMENT_CLASSIFICATION then RECEIPT_PARSING pays for
  * GLM-OCR once. Skip entirely for `sensitivity: "pii"`.
  *
- * Key: `ocr:extract:{sha256}:{provider}:{pageRange}`. Redis, TTL ~7 days.
+ * Key: `ocr:extract:{tenantId}:{sha256}:{provider}:{pageRange}`. Redis, TTL ~7 days.
+ *
+ * The key is scoped to the tenant. Keyed on the file hash alone, one tenant's upload
+ * was answered from another tenant's cached extraction, and `meta.cached: true` told
+ * any caller whether somebody else had already processed that exact document.
+ * `tenantId` is optional only so callers without a tenant (tests, tooling) still work.
  */
-export const extractionCacheKey = (sha256: string, provider: string, pageRange?: [number, number]): string =>
-  `ocr:extract:${sha256}:${provider}:${pageRange ? `${pageRange[0]}-${pageRange[1]}` : "all"}`;
+export const extractionCacheKey = (
+  sha256: string,
+  provider: string,
+  pageRange?: [number, number],
+  tenantId?: string,
+): string =>
+  `ocr:extract:${tenantId ? `${tenantId}:` : ""}${sha256}:${provider}:${pageRange ? `${pageRange[0]}-${pageRange[1]}` : "all"}`;
 
 export interface ExtractionCache {
   get(key: string): Promise<RecognizedDocument | undefined>;
